@@ -1,0 +1,173 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>CodeLens — learning notebook</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#e8ddd0;color:#302f3a;font-family:"Segoe Print","Comic Sans MS",cursive;line-height:1.65}.page{max-width:860px;margin:35px auto;padding:42px 55px;background:repeating-linear-gradient(#fffdf5 0,#fffdf5 31px,#c9deed 32px);box-shadow:3px 6px 20px #746a5f55;transform:rotate(-.3deg)}h1{font-size:2.2rem;line-height:1.2;margin:0}h2{margin-top:35px;color:#5552a0}mark{background:#fae58c}code{font-family:Consolas,monospace;background:#f5ebd2;padding:2px 5px}.scribble{color:#c45d66;font-size:1.1rem}.card{background:#fff7ce;border:2px solid #d5b564;border-radius:5px;padding:15px 20px;transform:rotate(.5deg);margin:20px 0}button{font:inherit;background:#dcebe4;border:2px solid #639483;border-radius:12px;padding:6px 14px;cursor:pointer}button:hover{background:#c2e1d4}input{font:inherit;padding:6px;max-width:100%;border:2px solid #aaa;border-radius:6px}details{margin:12px 0}summary{cursor:pointer;color:#5552a0;font-weight:bold}.muted{color:#68636a}pre{white-space:pre-wrap;font:inherit}.check{display:flex;gap:10px;align-items:baseline}@media(max-width:600px){.page{margin:0;padding:28px 22px;transform:none}h1{font-size:1.7rem}}
+</style>
+</head>
+<body><main class="page">
+<p class="scribble">✎ our little learning notebook &nbsp; ↗</p>
+<h1>CodeLens AI<br><mark>Day 1 · Finding code</mark></h1>
+<p>Our goal is to ask questions about a codebase and see the source lines behind an answer.</p>
+<h2>01 / Keyword search 🔎</h2>
+<p>Our current program reads each line and checks whether the search text appears in it. Searching for <code>total</code> finds <code>def total(prices):</code>. Searching for <code>cost</code> finds nothing because that word isn't in the sample.</p>
+<div class="card"><b>Try a tiny search</b><p>Source line: <code>def total(prices):</code></p><label>Search for <input id="query" value="TOTAL"></label> <button id="search">Search</button><p id="result" aria-live="polite"></p></div>
+<p>We compare lowercase copies using <code>query.lower() in line.lower()</code>. The result still shows the original source line.</p>
+<h2>02 / What is an index? 📚</h2>
+<p>An index is a prepared lookup that helps us find information. Imagine a notebook containing these lines:</p>
+<pre>line 1  apple banana
+line 2  banana pear</pre>
+<p>We can prepare a lookup once:</p>
+<pre>apple  → line 1
+banana → lines 1, 2
+pear   → line 2</pre>
+<p>Now a search for <code>banana</code> can look up the matching lines directly. Preparing and storing the lookup takes work and space. If the source changes, we must update the lookup.</p>
+<div class="card"><b>Try the index</b><p>Choose a word to look up.</p><button data-word="apple">apple</button> <button data-word="banana">banana</button> <button data-word="pear">pear</button><p id="lookup" aria-live="polite">Your result appears here.</p></div>
+<p class="muted">This toy index matches whole words. Our current program searches for substrings, and a future semantic index will work differently.</p>
+<h2>03 / Retrieval and AI 🧠</h2>
+<p><mark>Retrieval</mark> means finding useful information from a collection. Later we'll retrieve relevant code and give it to a language model to help it answer with citations. This approach is called retrieval-augmented generation, or RAG.</p>
+<details><summary>Test yourself — why does “cost” return no results?</summary><p>The exact letters “cost” don't appear in the sample. Keyword search doesn't infer that cost and total may be related.</p></details>
+<details><summary>Test yourself — what if a source file changes?</summary><p>The index may become stale. We need to update the affected entries so future searches reflect the new source.</p></details>
+<details><summary>↻ One file changed. What needs refreshing?</summary><p>Incremental indexing replaces the changed file’s entries and reuses the rest. An outdated entry is stale. CodeLens still scans files on each search.</p></details>
+<h2>Day 2 / Searching folders</h2>
+<div class="card">✎ Two files share a name<pre>sample/
+├─ cart.py
+└─ checkout/
+   └─ cart.py</pre>
+<details><summary>Which cart.py contains apply_discount?</summary><p><code>checkout/cart.py</code> → line 1. Keeping the relative path makes each citation clear.</p></details></div>
+<p><code>os.walk</code> visits nested folders. Editing <code>dirs[:]</code> lets us skip entire folders such as virtual environments. <code>yield</code> hands a path to the search loop and pauses until it needs another.</p>
+<p><code>path.suffix in SUPPORTED_EXTENSIONS</code> checks whether a file extension belongs to our set. Keyword search supports Python, JavaScript, TypeScript and Java.</p>
+<h2>Day 3 / From lines to functions</h2>
+<div class="card">✎ A single match<pre>    return len(prices)</pre>
+<details><summary>Zoom out to the whole chunk ↗</summary><pre>def item_count(prices):
+    return len(prices)</pre><p>cart.py · lines 5–6. The name explains what the count represents.</p></details></div>
+<p>Python’s <code>ast.parse</code> turns code into an abstract syntax tree. We look at its top level for function definitions. Each function becomes one chunk we can retrieve later.</p>
+<details><summary>Why does <code>lines[4:6]</code> give lines 5 and 6?</summary><p>List positions start at zero. The slice includes positions 4 and 5, then stops before 6.</p></details>
+<details><summary>✎ Why keep both path and relpath?</summary><p>Use the original Path to read the file. Use the string from .as_posix() to display checkout/cart.py. Overwriting path with that string broke .read_text().</p></details>
+<h2>Day 4 / Comparing meaning</h2>
+<p>An embedding model turns text into a list of numbers called a vector. For practice, use two hand-picked scores for adding prices and counting items.</p>
+<div class="card">Query “calculate cost” → [1, 0]<br>total → [2, 0] · item_count → [0, 1]
+<details><summary>Which vector points the same way as the query?</summary><p>total. Cosine similarity measures direction. These two vectors score 1, while the perpendicular item_count vector scores 0. These are teaching examples. A real model learns its own features.</p></details></div>
+<div class="card"><b>✎ Turn the blue arrow</b>
+<p>Green is fixed at [1, 0]. Blue is a made-up search result. The dotted line measures the gap between tips.</p>
+<svg viewBox="0 0 340 210" style="width:100%;max-width:460px;display:block" aria-label="Two vectors from the same origin">
+<path d="M30 10V180H330" stroke="#aaa" fill="none"/>
+<path d="M30 180H180" stroke="#268563" stroke-width="5"/>
+<circle cx="180" cy="180" r="6" fill="#268563"/>
+<path id="gap" stroke="#ad5262" stroke-width="2" stroke-dasharray="4 4"/>
+<g id="moving" fill="#5552a0"><path d="M0 -2H-12V-7L0 0L-12 7V2H-150V-2Z"/></g>
+<text x="120" y="203" fill="#268563">total [1, 0]</text></svg>
+<label>Angle <input type="range" id="angle" min="0" max="90" value="15"></label>
+<label>Length <input type="range" id="lengthSlider" min="0.2" max="1" step=".1" value="1"></label>
+<p id="score" aria-live="polite"></p>
+<p>Set the angle to 0° and shorten the arrow. The gap grows while cosine stays at 1. Now turn it to 90° and watch cosine fall to 0.</p></div>
+<script>
+function drawVectors(){
+ const el=id=>document.getElementById(id);
+ const degrees=Number(el('angle').value), r=Number(el('lengthSlider').value);
+ const x=r*Math.cos(degrees*Math.PI/180), y=r*Math.sin(degrees*Math.PI/180);
+ el('moving').setAttribute('transform','translate('+(30+150*x)+' '+(180-150*y)+') rotate('+(-degrees)+') scale('+r+' 1)');
+ el('gap').setAttribute('d','M180 180L'+(30+150*x)+' '+(180-150*y));
+ el('score').textContent=degrees+'° · Blue ['+x.toFixed(2)+', '+y.toFixed(2)+'] · Cosine '+(x/r).toFixed(3)+' · Distance '+Math.hypot(1-x,y).toFixed(3);
+}
+document.querySelectorAll('input[type=range]').forEach(s=>s.oninput=drawVectors);
+drawVectors();
+</script>
+<div class="card"><b>✎ Our first real MiniLM results</b>
+<p>Each question and function becomes a list of 384 numbers. Our cosine function compares all 384 pairs. Guess the winner before opening each question.</p>
+<details><summary>Where is the cost calculated?</summary><pre>total           0.4151
+item_count      0.3379
+apply_discount  0.2173</pre></details>
+<details><summary>How many items are in the cart?</summary><pre>item_count      0.4426
+total           0.3031
+apply_discount  0.1432</pre></details>
+<p>These scores measure alignment. Even an unrelated query has a highest score. Try searching for weather and inspect the returned code.</p></div>
+<h2>Day 5 / Save the work ✎</h2>
+<pre>Build → functions → vectors → index.json
+Ask   → question → vector  → compare</pre>
+<p>Rebuild after edits with <code>python semantic.py --build</code>. A search still compares every stored vector. Only the question needs a fresh embedding.</p>
+<div class="card"><b>Try a cutoff on the best match</b>
+<p>Day 5 measurements with separate batches. Scores shifted slightly from Day 4.</p>
+<label>Minimum score <input type="range" id="cutoff" min="0" max="0.5" step="0.01" value="0.20"></label>
+<pre id="choices" aria-live="polite"></pre>
+<details><summary>Why does the discount question still fail?</summary>total scored 0.2607 and apply_discount scored 0.2528. A minimum score can reject weak results, but cannot reorder them.</details></div>
+<script>
+const cutoff = document.getElementById("cutoff");
+function showMatches(){
+  const threshold = Number(cutoff.value);
+  document.getElementById("choices").textContent = "Minimum " + threshold.toFixed(2) + "\n" +
+    [["Cost",0.4074],["Discount",0.2607],["Weather",0.0717]].map(([q,s]) =>
+      q+" ("+s+") → "+(s>=threshold?"total":"No matches")).join("\n");
+}
+cutoff.oninput=showMatches;
+showMatches();
+</script>
+<details><summary>✎ Does showing two matches mean we compared only two vectors?</summary><p>No. rank() scores every stored vector first. The CLI keeps scores ≥ 0.20 and displays up to two. A score of exactly 0.20 passes.</p></details>
+<h2>Day 6 / How did it know? ✎</h2>
+<div class="card">How is the total price calculated?
+<details><summary>1 → Retrieve</summary>MiniLM helps find the best match above or at 0.20. If nothing qualifies, stop here.</details>
+<details><summary>2 → Augment the prompt</summary>Send the question and this indexed code to local Qwen.<pre>def total(prices):
+    return sum(prices)</pre></details>
+<details><summary>3 → Generate and cite</summary>Qwen explains the sum. Python adds cart.py lines 1–2 from the saved record. A correct location alone cannot guarantee the explanation is accurate.</details>
+<details><summary>What if the question is about weather?</summary>Our best score was 0.0717. The filter stops the request before Qwen runs.</details></div>
+<div class="card">✎ Follow a request
+<details><summary>Why did I see only total?</summary><code>record["name"]</code> holds the name. Printing <code>record["code"]</code> shows the full indexed source, including indentation and return statements. Rebuild after editing source files.</details>
+<details><summary>What does --show-context do?</summary>argparse sets args.show_context to True when the flag is present. It lets you inspect the same code Qwen receives.</details>
+<details><summary>Where does the code go?</summary>Python sends a JSON POST to Ollama on this computer (127.0.0.1), port 11434, at /api/generate. Temperature 0 favors the most likely next token. It cannot guarantee accuracy.</details></div>
+<h2>Day 7 / From browser to Python</h2>
+<div class="card">✎ Trace a question
+<pre>Browser → POST /ask → explain()
+        ← JSON answer + source</pre>
+<details><summary>Who is the client?</summary>The browser sends JSON to FastAPI on port 8000. FastAPI then acts as a client when it asks Ollama on port 11434 for an explanation.</details>
+<details><summary>Blank question or missing evidence?</summary>Blank text fails validation (422). A weather question is valid (200), but has no evidence, so source is null. The browser hides the citation.</details>
+<details><summary>Why GET for the page?</summary>GET retrieves a resource. POST /ask sends a question in the request body for the server to process.</details></div>
+<details><summary>GET /stats → Why three functions but two files?</summary>Two functions share cart.py. A set counts each distinct path once. For an empty index, check records before accessing records[0]. Restart Uvicorn after adding a route when automatic reload is off.</details>
+<h2>Day 8 / Can we reuse this vector?</h2>
+<div class="card">✎ Same model + same function text → reuse
+<p>A SHA-256 fingerprint identifies exact text. An embedding helps compare meaning. Even a small text change can give a completely different fingerprint.</p>
+<details><summary>Add a blank line above total()</summary>The code stays the same. Shift the citation and reuse the vector.</details>
+<details><summary>Edit the return statement</summary>Look up the new fingerprint. If missing, embed the changed code. Drop deleted functions when writing the new index.</details>
+<details><summary>Switch embedding models</summary>Rebuild all vectors. Equal dimensions alone do not make two models compatible.</details>
+<p>One local run · 3 functions · fresh 0.291s → unchanged 0.030s. Both passes still scan the files.</p></div>
+<details><summary>3 reused out of 4 → 75%. What about 0 out of 0?</summary>Division by zero is undefined. CodeLens displays 0.00% by convention. Python evaluates only the selected branch of <code>100 * reused / total if total else 0.0</code>.</details>
+<h2>Day 9 / Did we find the right code?</h2>
+<div class="card">✎ “reduce the purchase price”<pre>1  item_count
+2  total
+3  apply_discount  ← expected</pre>
+<label>Show top K <input id="topk" type="range" min="1" max="3" value="1"></label>
+<p id="hit"></p>
+<details><summary>Why does rank 3 matter?</summary>Qwen sees only rank 1. A hit at rank 3 still leaves it without the intended function.</details>
+<details><summary>Our benchmark</summary>With one relevant function per query, Recall@K measures the fraction of 12 answerable queries with a hit in the first K. Semantic got 11/12 at K=1 and 12/12 at K=3. Keyword got 4/12 for both. Both rejected 2/2 unrelated queries. Median retrieval times were 203 ms and 0.39 ms respectively.</details></div>
+<script>
+const topk=document.querySelector('#topk');
+topk.oninput=()=>document.querySelector('#hit').textContent='K = '+topk.value+(topk.value==='3'?' → hit':' → miss');
+topk.oninput();
+</script>
+<details><summary>Why did Recall@2 equal Top 1?</summary>All 11 semantic hits were already first. The only remaining target, apply_discount, was third. Adding a second result recovered no extra targets on this sample.</details>
+<h2>Day 10 / What did we speed up?</h2>
+<div class="card">✎ Local median lookup · 820 ms → 144 ms
+<details><summary>What survives a restart?</summary>The JSON vectors stay on disk. The tokenizer and ONNX session live in memory and load again on the first request.</details>
+<details><summary>Why can the website take longer?</summary>Benchmark timing ends after retrieval. The browser also waits for Qwen to generate text and for the server to respond.</details>
+<details><summary>One last interview challenge</summary>Explain how the discount question can count as a Recall@3 success and still lead to a wrong answer.</details></div>
+<h2>V2 / Which project owns this answer?</h2>
+<details><summary>Two folders called shop. How do we keep them separate?</summary>Each import gets a random ID. The browser sends that ID with each question and stats request. Each ID selects its own index. Two open tabs can ask about different projects.</details>
+<details><summary>Why select the folder again?</summary>The browser sends a snapshot. After edits, refresh by choosing the same folder. We can reuse embeddings for unchanged functions.</details>
+<label class="check"><input type="checkbox" id="reviewed"> I reviewed these notes</label>
+</main>
+<script>
+const source = "def total(prices):";
+document.querySelector("#search").addEventListener("click", () => {
+  const q = document.querySelector("#query").value;
+  document.querySelector("#result").textContent = q.trim() && source.toLowerCase().includes(q.toLowerCase()) ? "Found → cart.py:1  " + source : "No match.";
+});
+const lookup = {apple:"line 1", banana:"lines 1 and 2", pear:"line 2"};
+document.querySelectorAll("[data-word]").forEach(button => button.addEventListener("click", () => {
+  document.querySelector("#lookup").textContent = button.dataset.word + " → " + lookup[button.dataset.word];
+}));
+const reviewed = document.querySelector("#reviewed");
+try { reviewed.checked = localStorage.getItem("codelens-day1-reviewed") === "yes"; } catch {}
+reviewed.addEventListener("change", () => { try { localStorage.setItem("codelens-day1-reviewed", reviewed.checked ? "yes" : "no"); } catch {} });
+</script></body></html>

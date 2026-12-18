@@ -1,0 +1,7 @@
+.deps/
+.projects/
+.venv/
+index.json
+mini.onnx
+tokenizer.json
+__pycache__/

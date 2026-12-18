@@ -1,0 +1,168 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CodeLens / Ask</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f7f7f2;color:#172f30;font:17px/1.55 system-ui}
+main,header{width:min(780px,92%);margin:auto}header{display:flex;justify-content:space-between;align-items:center;padding:24px 0;border-bottom:1px solid #ccd6cf}
+header b{font-size:21px;letter-spacing:-1px}a{color:#286458}small,label{font: bold 12px monospace;letter-spacing:1px;color:#367265}
+main{padding:8vh 0}h1{font:normal clamp(36px,6vw,58px)/1.1 Georgia;letter-spacing:-1.8px;margin:15px 0 30px}
+form,article{background:white;border:1px solid #cbd6ce;border-radius:16px;padding:20px;box-shadow:0 5px 18px #27463c08}
+textarea{width:100%;font:inherit;border:0;resize:vertical;min-height:82px;padding:5px;margin-bottom:10px}button{font:inherit;font-size:14px;cursor:pointer;background:transparent;color:inherit;border:1px solid #cbd6ce;border-radius:24px;padding:7px 14px}
+form footer,nav{display:flex;align-items:center;gap:8px;flex-wrap:wrap}footer{justify-content:space-between}footer button{background:#145846;color:white;padding:10px 22px}button:hover{border-color:#145846}button:disabled{opacity:.55}nav{margin:16px 0 28px}pre{background:#142d30;color:#dcf5d6;padding:18px;border-radius:10px;overflow:auto}summary{cursor:pointer;font-family:monospace}p{white-space:pre-wrap;overflow-wrap:anywhere}
+body{background:radial-gradient(ellipse at 75% 15%,#e1f1e5,transparent 50%),#f7f7f2;min-height:100vh}
+header b{display:flex;align-items:center;gap:10px}
+header b span{background:#145846;color:white;padding:5px 9px;border-radius:10px;font: bold 17px monospace}
+#stats{display:flex;gap:18px;flex-wrap:wrap;margin:0 0 24px;font-size:14px;color:#42615a}
+#stats strong{color:#123b34;font-size:19px}
+form:focus-within{box-shadow:0 0 0 3px #a4cfb9}textarea:focus{outline:none}
+article{border-left:5px solid #26755d}summary{overflow-wrap:anywhere}nav button{background:#ffffff80}
+button:focus-visible,summary:focus-visible{outline:3px solid #38806c}
+@media(max-width:520px){main{padding:4vh 0}#stats{gap:10px}nav button{text-align:left}form,article{padding:14px}}
+.projects{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin:12px 0}
+select{font:inherit;color:inherit;background:white;border:1px solid #aac0b5;border-radius:10px;padding:9px;min-width:0;flex:1 1 200px}
+#add{background:#145846;color:white}button[hidden],nav[hidden]{display:none}
+#hint{font-size:14px;color:#42615a}main{padding-top:4vh}
+</style>
+<header><b><span>&lt;/&gt;</span> CodeLens</b><a href="/docs">API docs ↗</a></header>
+<main>
+<label for="project">LOCAL PYTHON PROJECT</label>
+<div class="projects"><select id="project"><option value="sample">Sample</option></select>
+<button id="add">+ Add folder</button><button id="refresh" hidden>Refresh index</button></div>
+<input type="file" id="folder" webkitdirectory multiple hidden>
+<div id="hint">Choose a trusted Python folder. Function code and vectors are saved on this computer.</div>
+<h1>Ask about your code.</h1>
+<div id="stats">Reading index…</div>
+<form><textarea required maxlength="500" aria-label="Your question" placeholder="How is the total price calculated?"></textarea>
+<footer><small>MINILM + QWEN</small><button>Ask CodeLens →</button></footer></form>
+<nav><button>How is the total price calculated?</button><button>How many items are in the cart?</button><button>How is the average price calculated?</button></nav>
+<div role="status"></div>
+<article hidden><label>ANSWER</label><p></p><details open><summary></summary><pre></pre></details></article>
+</main>
+<script>
+const get = selector => document.querySelector(selector);
+const form=get('form'), input=get('textarea'), statusLine=get('[role=status]');
+const appUrl='http://127.0.0.1:8000/';
+const project=get('#project'), folder=get('#folder'), hint=get('#hint');
+let refreshId=null;
+function busy(value){
+  document.querySelectorAll('button,textarea,select').forEach(b=>b.disabled=value);
+}
+async function loadProjects(selected){
+  const res=await fetch('/projects');
+  if(!res.ok) throw Error('Could not load projects.');
+  const items=await res.json();
+  project.replaceChildren(...items.map(p=>new Option(p.id==='sample'?p.name:p.name+' · '+p.id.slice(0,6),p.id)));
+  project.value=items.some(p=>p.id===selected)?selected:'sample';
+  project.onchange();
+}
+project.onchange=()=>{
+  const sample=project.value==='sample';
+  get('#refresh').hidden=sample;
+  get('nav').hidden=!sample;
+  input.placeholder=sample?'How is the total price calculated?':'Ask about a Python function…';
+  input.value='';
+  get('article').hidden=true;
+  statusLine.textContent='';
+  hint.textContent=sample?'Choose a trusted Python folder. Function code and vectors are saved on this computer.':'Snapshot saved locally. To refresh, select the same folder again.';
+  showStats();
+};
+get('#add').onclick=()=>{refreshId=null;folder.click()};
+get('#refresh').onclick=()=>{refreshId=project.value;folder.click()};
+folder.onchange=async()=>{
+  const ignored=new Set(['.git','.deps','.venv','venv','node_modules','__pycache__','.projects']);
+  const files=[...folder.files].filter(f=>f.name.endsWith('.py')&&!f.webkitRelativePath.split('/').slice(1,-1).some(d=>ignored.has(d)));
+  folder.value='';
+  if(!files.length){hint.textContent='Choose a folder containing .py files.';return}
+  if(files.length>500||files.reduce((n,f)=>n+f.size,0)>5000000){hint.textContent='Choose a smaller folder (500 Python files, 5 MB maximum).';return}
+  const name=files[0].webkitRelativePath.split('/')[0];
+  if(refreshId&&!confirm('Replace this snapshot with the current contents of '+name+'?'))return;
+  busy(true);
+  hint.textContent='Indexing '+files.length+' Python files…';
+  try{
+    const contents={};
+    for(const f of files)contents[f.webkitRelativePath.slice(name.length+1)]=await f.text();
+    const res=await fetch('/projects'+(refreshId?'?project='+refreshId:''),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name,files:contents})});
+    const data=await res.json();
+    if(!res.ok)throw Error(typeof data.detail==='string'?data.detail:'Check the selected folder.');
+    await loadProjects(data.id);
+    if(data.skipped.length)hint.textContent+=' Skipped '+data.skipped.length+' files with parse errors.';
+  }catch(e){hint.textContent=e.message}
+  finally{busy(false)}
+};
+async function showStats(){
+  const box=get('#stats');
+  const id=project.value;
+  box.textContent='Reading index…';
+  try{
+    const response=await fetch('/stats?project='+id);
+    if(!response.ok) throw Error();
+    const data=await response.json();
+    if(id!==project.value)return;
+    box.replaceChildren();
+    for(const [key,label] of [['total_files','files'],['total_functions','functions'],['embedding_dimensions','dimensions']]){
+      const item=document.createElement('span'), count=document.createElement('strong');
+      count.textContent=data[key];
+      item.append(count,' '+label);
+      box.append(item);
+    }
+  }catch{if(id===project.value)box.textContent='Index stats unavailable. Refresh the index.'}
+}
+loadProjects('sample').catch(()=>hint.textContent='Start the V2 server to manage projects.');
+input.onkeydown=e=>{
+  if((e.ctrlKey||e.metaKey)&&e.key==='Enter'){e.preventDefault();form.requestSubmit()}
+};
+function showServerLink(message){
+  const link=document.createElement('a');
+  link.href=appUrl;
+  link.textContent='Open CodeLens on port 8000';
+  statusLine.replaceChildren(message+' ',link);
+}
+if(location.protocol==='file:'){
+  showServerLink('This page may be running without the Python API.');
+}
+async function readAnswer(res){
+  const text=await res.text();
+  if(!text.trim()) throw Error('Empty response from /ask (HTTP '+res.status+').');
+  let data;
+  try{data=JSON.parse(text)}
+  catch{throw Error('Invalid or incomplete response from /ask (HTTP '+res.status+').')}
+  if(!res.ok){
+    if(typeof data?.detail==='string') throw Error(data.detail);
+    throw Error(res.status===422?'Enter a question of 1–500 characters.':'Request failed (HTTP '+res.status+').');
+  }
+  if(typeof data?.answer!=='string') throw Error('The server returned no answer field.');
+  return data;
+}
+document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>{input.value=b.textContent;input.focus()});
+form.onsubmit=async event=>{
+  event.preventDefault();
+  const question=input.value.trim();
+  if(!question){statusLine.textContent='Enter a question.';return}
+  get('article').hidden=true;
+  busy(true);
+  statusLine.textContent='Searching the index and checking the code… The first answer may take a minute.';
+  try{
+    const started=performance.now();
+    const res=await fetch('/ask?project='+project.value,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({question})});
+    const data=await readAnswer(res);
+    get('p').textContent=data.answer;
+    const s=data.source;
+    get('details').hidden=!s;
+    if(s){
+      get('summary').textContent=s.path+' · lines '+s.start+'–'+s.end+' · '+s.name;
+      get('pre').textContent=s.code;
+    }
+    statusLine.textContent='';
+    get('article label').textContent='ANSWER · '+((performance.now()-started)/1000).toFixed(2)+' s';
+    showStats();
+    get('article').hidden=false;
+  }catch(error){
+    if(location.port!=='8000') showServerLink(error.message);
+    else statusLine.textContent=error instanceof TypeError?'Cannot reach CodeLens. Check the FastAPI server and retry.':error.message;
+  }
+  finally{busy(false)}
+};
+</script>
+</html>
