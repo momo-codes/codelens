@@ -1,1 +1,0 @@
-Teach through working features. Keep explanations short, skip routine prediction questions and give one practical coding challenge per milestone. Review and test changes. Update README.md and the interactive notes.html.

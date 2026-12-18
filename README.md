@@ -63,4 +63,4 @@ docker run --rm -p 127.0.0.1:8001:8000 codelens
 
 Open http://127.0.0.1:8001. The image contains a snapshot of sample/. Rebuild for edits. Docker deployment has not been tested here.
 
-See [interview notes](INTERVIEW.md) and open notes.html locally for the interactive notebook.
+Keep `.projects/` and `index.json` local. Both can contain source code from indexed files and are excluded by `.gitignore`.

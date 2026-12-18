@@ -5,3 +5,14 @@ index.json
 mini.onnx
 tokenizer.json
 __pycache__/
+
+# Local learning materials and assistant instructions
+/INTERVIEW.md
+/LEARNING_CONTEXT.md
+/notes.html
+/AGENTS.md
+
+# Local environment settings
+.env
+.env.*
+!.env.example
